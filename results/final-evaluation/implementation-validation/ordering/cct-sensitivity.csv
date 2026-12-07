@@ -1,0 +1,7 @@
+scenario,variant,reference,all_n,all_median_pct,no_gaps_n,no_gaps_median_pct
+hotspot,conweave-symphony,conweave,10,-1.8794439249458783,5,-1.7253656061458456
+hotspot,conweave-symphony-separated,conweave,10,-1.9920237031244459,7,-2.3133602798907082
+hotspot,conweave-symphony-separated,conweave-symphony,10,0.19487073589499748,6,0.19487073589499748
+both,conweave-symphony,conweave,10,-5.872941543032651,7,-6.425679512351978
+both,conweave-symphony-separated,conweave,10,-3.482713473830723,6,-2.521974575136454
+both,conweave-symphony-separated,conweave-symphony,10,-0.09869340728423937,5,0.46675234420742173

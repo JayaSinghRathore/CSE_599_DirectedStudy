@@ -1,0 +1,7 @@
+chunk_mib,background_mib_per_flow,scenario,treatment,seeds,median_cct_ms,median_gain_pct,wins
+4.0,4,hotspot,ConWeave,10,137.535,,
+4.0,4,hotspot,"Local alpha, shared CE",10,128.705,+6.85,9
+4.0,4,hotspot,"Local alpha, separated",10,128.663,+8.15,9
+4.0,16,hotspot,ConWeave,10,142.376,,
+4.0,16,hotspot,"Local alpha, shared CE",10,139.260,+3.32,8
+4.0,16,hotspot,"Local alpha, separated",10,139.118,+5.06,9

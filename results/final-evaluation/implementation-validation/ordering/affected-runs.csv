@@ -1,0 +1,15 @@
+seed,scenario,treatment,cct_ns,gap_cnps,expiry_flushes,collective_payload_bytes,background_payload_bytes,extra_collective_wire_bytes,extra_wire_bytes_on_expiry_flows,final_flow,expiry_flows_on_release_chain
+2,hotspot,conweave,23525938,3,1,58720256,16777216,15720,15720,13,
+2,hotspot,conweave-symphony-separated,21869407,2,1,58720256,16777216,6288,6288,13,
+3,hotspot,conweave,21585011,3,1,58720256,16777216,16768,16768,69,
+3,both,conweave,20083536,3,1,58720256,16777216,17816,17816,111,
+3,both,conweave-symphony,21152021,5,1,58720256,16777216,18864,18864,41,11
+5,hotspot,conweave-symphony,22203142,2,1,58720256,16777216,6288,6288,13,13
+5,both,conweave-symphony,23165088,3,1,58720256,16777216,16768,16768,41,
+6,both,conweave-symphony-separated,22053300,3,1,58720256,16777216,9432,9432,69,
+7,hotspot,conweave,21125739,3,1,58720256,16777216,16768,16768,13,35
+7,hotspot,conweave-symphony-separated,23789448,2,1,58720256,16777216,6288,6288,83,
+7,both,conweave-symphony,21872264,1,1,58720256,16777216,6288,6288,27,
+7,both,conweave-symphony-separated,22826781,3,1,58720256,16777216,16768,16768,41,
+8,both,conweave-symphony-separated,21368467,3,1,58720256,16777216,15720,15720,97,
+10,hotspot,conweave-symphony,21918352,6,2,58720256,16777216,22008,22008,69,

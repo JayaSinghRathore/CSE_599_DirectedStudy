@@ -1,0 +1,10 @@
+treatment,contrast,median_ms,ci_low_ms,ci_high_ms,negative,positive
+conweave,delay at 8 MiB,-6.926,-12.618,10.611,6,4
+conweave,delay at 16 MiB,2.037,-6.415,10.297,4,6
+conweave,interaction,3.451,-10.147,20.988,3,7
+conweave-symphony-egress-alpha,delay at 8 MiB,0.501,-3.251,3.247,4,6
+conweave-symphony-egress-alpha,delay at 16 MiB,0.345,-0.956,1.984,4,6
+conweave-symphony-egress-alpha,interaction,0.908,-2.441,4.933,4,6
+conweave-symphony-egress-alpha-separated,delay at 8 MiB,3.53,1.53,5.753,2,8
+conweave-symphony-egress-alpha-separated,delay at 16 MiB,2.69,-0.597,6.299,3,7
+conweave-symphony-egress-alpha-separated,interaction,-0.084,-6.167,5.557,5,5

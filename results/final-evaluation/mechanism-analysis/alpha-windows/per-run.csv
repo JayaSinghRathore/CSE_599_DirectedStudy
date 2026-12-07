@@ -1,0 +1,5 @@
+seed,adaptation,cct_ms,mean_steps,peak_tor_alpha,eligible,probability_capped,selected,symphony_marks,original_threshold_met_local_threshold_missed_windows,queue_marks,cnps,rate_cuts,sender_pacing_gbps,first_100ms_fabric_data_util_pct,notify,forwarded_reroutes,voq_packets,voq_timer_flushes,receiver_gap_notifications,median_last_cnp_to_ack_ms,final_flow,final_flow_last_cnp_to_ack_ms
+1,Original adaptation,173.884508,1.8833627145208358,420,428146,125043,224866,1610,,197,1760,1421,6.75277762592991,58.6323504,1575,100,541,0,0,9.8198145,13,11.666732
+1,Egress-aware adaptation,133.19466,1.9260226498569837,16,554015,0,2838,350,2824,374,632,612,8.327302819083062,73.82989599999999,603,195,1174,0,0,4.448221,13,
+3,Original adaptation,136.190019,1.6625373625948316,98,311266,0,31409,640,,11,650,641,7.7733040789316625,70.0237664,585,32,272,0,0,7.184869,69,7.923338
+3,Egress-aware adaptation,135.767209,1.849057536418827,25,453822,0,2474,368,2248,241,575,573,8.207878981113275,72.5113024,551,233,1503,0,0,3.6286555,55,6.111261
