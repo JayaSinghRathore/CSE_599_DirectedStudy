@@ -66,7 +66,8 @@ def configure(args, scenario, mode, folder):
     if scenario in ("skew", "both"):
         delay[args.skew_rank] = args.skew_ns
     options = {
-        "TOPOLOGY_FILE": args.topology,
+        # older callers (and the unit tests) do not set the CSE 599 options
+        "TOPOLOGY_FILE": getattr(args, "topology", CONFIG / "profile_f_topology.txt"),
         "PROFILE_F_BACKGROUND": folder.parent / "background.txt",
         "RING_CHUNK_BYTES": args.chunk, "RANDOM_SEED": args.seed,
         "LB_MODE": lb, "SYMPHONY_MODE": symphony,
@@ -85,7 +86,7 @@ def configure(args, scenario, mode, folder):
         lines.append("CONWEAVE_CAPACITY_AWARE 1")
     if args.mark_provenance:
         lines.append("PROFILE_F_MARK_PROVENANCE 1")
-    if args.asym_bps:
+    if getattr(args, "asym_bps", None):
         # Same per-port RED thresholds at every rate: only capacity changes.
         maps = {"KMAX_MAP": "100", "KMIN_MAP": "50", "PMAX_MAP": "0.2"}
         options.update({k: f"2 10000000000 {v} {args.asym_bps} {v}" for k, v in maps.items()})
