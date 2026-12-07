@@ -48,13 +48,13 @@ excluded by a recent NOTIFY.
 
 CW-Cap changes two things:
 
-1. **Weighted sampling.** Each candidate is sampled with probability
+1. Weighted sampling: each candidate is sampled with probability
    proportional to the path's bottleneck capacity. The capacity is the
    smaller rate of the two links on the path (ToR to spine and spine to
    ToR). It is computed once from the topology, the same way the code
    already builds the ConWeave routing table, so it plays the role of a
    control-plane input like in WCMP.
-2. **Capacity tie-break.** If both candidates are usable and different,
+2. Capacity tie-break: if both candidates are usable and different,
    it keeps the one with more capacity.
 
 If all paths to a destination ToR have the same capacity, CW-Cap calls the
@@ -70,10 +70,10 @@ In a ring all-reduce a rank cannot start step k+1 until its predecessor's
 step k transfer is acknowledged. For each of the 14 steps (7
 reduce-scatter and 7 all-gather) the tool reports:
 
-- the **straggler**, the transfer in that step that finished last,
-- the **straggler gap**, its finish time minus the median finish time of
+- straggler: the transfer in that step that finished last,
+- straggler gap: its finish time minus the median finish time of
   the step (summed over all steps per run),
-- the **slow share**, the fraction of a transfer's uplink bytes that went
+- slow share: the fraction of a transfer's uplink bytes that went
   through spine 15 (the slow path), for the straggler and for the other
   transfers.
 
@@ -85,7 +85,7 @@ python3 -m analysis.straggler_analysis mix/output/<run>/<scenario>/<treatment>
 
 Run all commands from the repository root.
 
-**Option 1: Docker** (same as CSE 589)
+Option 1, Docker (same as CSE 589):
 
 ```sh
 git rev-parse HEAD
@@ -95,7 +95,7 @@ docker run --rm -it --user "$(id -u):$(id -g)" \
     -v "$PWD/mix/output:/simulator/mix/output" conweave-symphony bash
 ```
 
-**Option 2: without Docker** (Linux with g++ and Python 3.8 or newer)
+Option 2, without Docker (Linux with g++ and Python 3.8 or newer):
 
 ```sh
 python3 tools/manual_build.py -j 4
@@ -106,7 +106,7 @@ compiles the needed modules and links `build/scratch/network-load-balance`.
 A full build takes about 15 minutes on two cores. Later builds only
 recompile changed files. The analysis needs NumPy and Matplotlib.
 
-**Check the build.** The smoke test should finish 112 transfers for each
+To check the build: the smoke test should finish 112 transfers for each
 treatment with CCT between 0.649 and 0.674 ms, the same as in CSE 589:
 
 ```sh
@@ -170,15 +170,19 @@ Paired gain = 100 x (reference CCT - tested CCT) / reference CCT, same
 chunk, link speed, scenario and seed. Wins are out of 10 seeds per
 scenario, so 40 per row below.
 
-**1. Cost of asymmetry (512 KiB, clean, median CCT).**
+### 1. Cost of asymmetry
+
+512 KiB, clean scenario, median CCT:
 
 | Design | 10 Gb/s | 5 Gb/s | 2.5 Gb/s |
 | --- | ---: | ---: | ---: |
-| ECMP | 22.3 ms | 31.0 ms | 57.0 ms |
-| ConWeave | 17.3 ms | 21.6 ms | 25.4 ms |
-| ConWeave share of bytes on the slow spine | 0.50 | 0.32 | 0.12 |
+| ECMP | 22.3 ms | 31.0 ms | 57.2 ms |
+| ConWeave | 17.3 ms | 21.6 ms | 25.8 ms |
+| ConWeave share of bytes on the slow spine | 0.50 | 0.32 | 0.13 |
 
-**2. CW-Cap has a crossover.** Paired wins over the base design, all four
+### 2. CW-Cap has a crossover
+
+Paired wins over the base design, all four
 scenarios together:
 
 | Comparison | Chunk | 10 Gb/s | 5 Gb/s | 2.5 Gb/s |
@@ -193,15 +197,18 @@ ConWeave (hotspot, 10 of 10 seeds). At 5 Gb/s, CW-Cap is 5.7 to 11.9%
 slower than ConWeave. One negative case: with the original Symphony,
 Sym sep + Cap is slower than Sym sep in hotspot and both at 2.5 Gb/s.
 
-**3. The straggler analysis explains the crossover** (512 KiB, clean).
+### 3. The straggler analysis explains the crossover
+
+512 KiB, clean scenario.
 At 5 Gb/s ConWeave already sends about the slow path's capacity share
 (0.32 vs 1/3), and CW-Cap overloads the fast path: the straggler gap goes
 from 15.9 to 19.0 ms. At 2.5 Gb/s ConWeave's stragglers have 19% of their
-bytes on the slow spine (12% for all transfers). CW-Cap lowers that to
-7% and the straggler gap from 20.3 to 13.2 ms. At 1 MiB the gap moves the
+bytes on the slow spine (13% for all transfers). CW-Cap lowers that to
+8% and the straggler gap from 20.3 to 13.6 ms. At 1 MiB the gap moves the
 same way (28.7 to 42.5 ms at 5 Gb/s, 47.2 to 36.4 ms at 2.5 Gb/s).
 
-**4. Feedback separation matters more under severe asymmetry.**
+### 4. Feedback separation matters more under severe asymmetry
+
 Separated beats shared NOTIFY (original Symphony) in 20, 17 and 30 of 40
 runs at 10, 5 and 2.5 Gb/s with 512 KiB chunks, and in 20 and 31 of 40 at
 5 and 2.5 Gb/s with 1 MiB chunks. Local-alpha Symphony shows no clear

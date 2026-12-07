@@ -61,8 +61,8 @@ COMPARISONS = [
     ("conweave-symphony-egress-alpha-separated-cap", "conweave"),
 ]
 
-# colors from a CVD-checked categorical palette (validated with the
-# dataviz validate_palette.js script); markers keep series apart in print
+# colors picked to stay readable for color-blind readers; the markers
+# also keep the lines apart in a black and white print
 BLUE, ORANGE, AQUA, VIOLET, GRAY = "#257de0", "#f47230", "#00b894", "#6a4ce2", "#8a8a8a"
 
 
