@@ -10,7 +10,6 @@ variants all come from that project. The CSE 599 work is the part listed
 under [What I added](#what-i-added). The original project README is kept
 as [README_CSE589.md](README_CSE589.md).
 
-- [Proposal](docs/cse599/proposal.md)
 - [Results, tables and figures](results/cse599/)
 
 ## Motivation
@@ -223,7 +222,6 @@ tools/manual_build.py              build without Waf or Docker
 src/point-to-point/model/conweave-routing.{h,cc}   CW-Cap
 scratch/network-load-balance.cc    path capacities, CONWEAVE_CAPACITY_AWARE
 scratch/profile-f.h                CW-Cap switch and counter
-docs/cse599/proposal.md            proposal
 results/cse599/                    runs.csv, median-cct.csv, paired.csv, figures
 ```
 
