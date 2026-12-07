@@ -1,0 +1,484 @@
+%% CSE 599 Directed Study report, based on the ACM sigconf template
+%% (acmart v2.19, sigconf.tex sample from Overleaf).
+\documentclass[sigconf]{acmart}
+%% Overleaf has the Libertine fonts that acmart uses. On a TeX setup
+%% without them, fall back to Times so the PDF still builds.
+\IfFileExists{libertine.sty}{}{\usepackage[T1]{fontenc}\usepackage{mathptmx}}
+
+\AtBeginDocument{%
+  \providecommand\BibTeX{{%
+    Bib\TeX}}}
+
+%% This is a course report, not an ACM publication.
+\setcopyright{none}
+\settopmatter{printacmref=false}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\acmConference[CSE 599, Fall 2026]{CSE 599 Directed Study}{December 2026}{Ann Arbor, MI, USA}
+\acmYear{2026}
+\acmDOI{}
+\acmISBN{}
+
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+
+\newcommand{\cw}{ConWeave}
+\newcommand{\cwcap}{CW-Cap}
+
+\begin{document}
+
+\title{Capacity-Aware ConWeave and Straggler Analysis for Ring All-Reduce on an Asymmetric Leaf-Spine Fabric}
+
+\author{Jaya Singh}
+\affiliation{%
+  \institution{University of Michigan}
+  \city{Ann Arbor}
+  \state{Michigan}
+  \country{USA}}
+
+\renewcommand{\shortauthors}{J. Singh}
+
+\begin{abstract}
+ConWeave reroutes RDMA traffic inside the network and Symphony slows
+down ring all-reduce flows that run ahead of their peers. Our CSE~589
+project combined the two in ns-3, but only on a symmetric fabric where
+both spine paths have the same capacity. In this directed study I lower
+the rate of one spine link to 5 or 2.5~Gb/s and ask how the designs
+behave when the paths are not equal. I add three things: an asymmetric
+fabric scenario, a capacity-aware version of ConWeave (\cwcap{}) that
+samples paths in proportion to their capacity and keeps the faster
+usable one, and a straggler analysis that finds the slowest transfer of
+every ring step. Across 1{,}920 simulation runs, \cwcap{} is
+identical to ConWeave on the symmetric fabric, slower at 5~Gb/s (8 of 40
+paired wins at 512~KiB) and faster at 2.5~Gb/s (31 of 40). The
+straggler analysis explains the crossover. At 5~Gb/s ConWeave already
+sends close to the slow path's fair share of bytes, so pushing traffic
+away overloads the fast path. At 2.5~Gb/s the transfers that use the
+slow path become the stragglers of their ring steps, and moving them
+shortens every step. Combined with local-alpha Symphony and separated
+feedback, \cwcap{} gives the best result at 2.5~Gb/s, up to 12\% lower
+completion time than ConWeave. The same crossover appears with 1~MiB
+chunks, with smaller gains. Separating Symphony marks from ConWeave's
+NOTIFY also matters more under severe asymmetry (30 of 40 wins vs.\ 20
+of 40 on the symmetric fabric).
+\end{abstract}
+
+\begin{CCSXML}
+<ccs2012>
+   <concept>
+       <concept_id>10003033.10003068.10003073.10003075</concept_id>
+       <concept_desc>Networks~Network control algorithms</concept_desc>
+       <concept_significance>500</concept_significance>
+       </concept>
+   <concept>
+       <concept_id>10003033.10003079.10003081</concept_id>
+       <concept_desc>Networks~Network simulations</concept_desc>
+       <concept_significance>300</concept_significance>
+       </concept>
+   <concept>
+       <concept_id>10003033.10003106.10003110</concept_id>
+       <concept_desc>Networks~Data center networks</concept_desc>
+       <concept_significance>300</concept_significance>
+       </concept>
+ </ccs2012>
+\end{CCSXML}
+
+\ccsdesc[500]{Networks~Network control algorithms}
+\ccsdesc[300]{Networks~Network simulations}
+\ccsdesc[300]{Networks~Data center networks}
+
+\keywords{load balancing, RDMA, collective communication, ring all-reduce, asymmetric topology, ConWeave, Symphony}
+
+\begin{teaserfigure}
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig-cct-vs-link-512k.pdf}
+  \caption{Median collective completion time (CCT) at 512~KiB chunks as
+  the link between ToR~13 and spine~15 is slowed from 10 to 2.5~Gb/s
+  (10 seeds per point). ECMP degrades the most. \cwcap{} is slower than
+  ConWeave at 5~Gb/s and faster at 2.5~Gb/s.}
+  \Description{Four line charts, one per scenario, of median CCT against link speed for five designs.}
+  \label{fig:teaser}
+\end{teaserfigure}
+
+\maketitle
+
+\section{Introduction}
+
+Large training jobs spend a lot of their time in collective operations
+such as ring all-reduce. In a ring every rank sends to its neighbor and
+cannot start the next step until the previous transfer is acknowledged.
+So the collective completion time (CCT) is decided by the slowest
+transfer of each step, not by the average one. Two recent designs try to
+improve this from inside the network. ConWeave~\cite{conweave} is a load
+balancer for RDMA that moves a flow to another path when it sees
+congestion and reorders packets at the destination ToR so the NIC still
+sees them in order. Symphony~\cite{symphony} detects ring steps that run
+ahead of the slowest step and marks their packets with ECN, so DCQCN~\cite{dcqcn}
+slows those senders down and the ring steps stay aligned.
+
+In our CSE~589 project~\cite{cse589repo} we built both into one ns-3
+simulator and evaluated them on Profile~F, an eight-rank ring on a fabric
+with two ToRs and two spines. The main findings were that both combined
+designs beat ECMP, that the original Symphony did not beat standalone
+ConWeave, that an egress-aware Symphony with a local alpha (``local
+alpha'' below) did, and that it did not matter much whether
+Symphony-only marks were allowed to trigger ConWeave's NOTIFY
+(``shared'') or not (``separated''): separated won 20 of 40 paired runs
+at 512~KiB.
+
+All of those experiments used a symmetric fabric. Real fabrics are often
+not symmetric: a link can fail over to a lower speed, a spine can have
+fewer working ports, or the data center can mix hardware generations.
+ConWeave treats all paths as equal when it picks a new one, and a ring
+is very sensitive to a single slow transfer. This makes asymmetry an
+interesting and untested case. This directed study asks four questions:
+
+\begin{enumerate}
+\item How much does a slower spine link hurt ECMP, ConWeave and the
+  combined designs?
+\item Does a simple capacity-aware change to ConWeave's path choice help?
+\item Does the shared vs.\ separated NOTIFY choice matter more when the
+  two paths are not equal?
+\item Which transfers become stragglers, and do they explain the CCT
+  changes?
+\end{enumerate}
+
+My contributions are an asymmetric fabric scenario for Profile~F, a
+capacity-aware ConWeave (\cwcap{}) that reduces exactly to ConWeave on
+a symmetric fabric, a straggler analysis tool for ring steps, and an
+evaluation over two chunk sizes, three link speeds, four scenarios and
+ten seeds. I also wrote a build script so the simulator can be built
+with only a C++ compiler and Python~3, and checked that it reproduces the
+CSE~589 results exactly.
+
+\section{Background}
+
+\paragraph{Profile F.} Eight hosts with one 10~Gb/s NIC each form a ring
+that alternates between the two racks
+($0\rightarrow4\rightarrow1\rightarrow5\rightarrow\dots\rightarrow7\rightarrow0$),
+so every transfer crosses the spine layer (Figure~\ref{fig:topo}). Seven
+reduce-scatter and seven all-gather steps give 112 transfers. Each ToR
+has two 10~Gb/s uplinks, one to each spine, and four ranks that send
+across, so the uplinks are the bottleneck. There are four scenarios:
+\emph{clean}, \emph{hotspot} (two 8~MiB background flows pinned to spine~14),
+\emph{skew} (rank~1 waits an extra 250~\textmu s before each step) and
+\emph{both}. DCQCN with RED marking (50/100~KB, $p_{max}=0.2$) is used
+in all treatments.
+
+\paragraph{ConWeave.} At the source ToR, ConWeave picks a path for a new
+flow, after a flowlet expires, or after a reply from the destination ToR
+times out. It samples two candidate paths at random and takes the first
+one that has not been excluded. A path is excluded for a short time
+(80~\textmu s here) after a NOTIFY, which the destination ToR sends when
+it receives a CE-marked packet. Packets that arrive on the new path
+before the old path drains wait in a queue at the destination ToR.
+
+\paragraph{Symphony and feedback separation.} Symphony keeps per-step
+progress at each switch and marks packets of flows that are ahead of the
+slowest step. In the combined designs DCQCN reacts to marks of either
+cause. In the \emph{shared} design a Symphony-only mark can also trigger
+a NOTIFY. In the \emph{separated} design only marks with a queue cause
+can. The local-alpha variant only marks when an earlier step of the same
+collective is queued on the same egress, which made it the best combined
+design in CSE~589.
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[
+      sw/.style={draw, rounded corners=2pt, minimum width=1.25cm, minimum height=0.55cm, font=\footnotesize},
+      host/.style={draw, circle, inner sep=1pt, minimum size=0.5cm, font=\scriptsize}]
+    \node[sw] (s14) at (-1.3, 2.0) {Spine 14};
+    \node[sw] (s15) at ( 1.3, 2.0) {Spine 15};
+    \node[sw] (t12) at (-1.3, 0.8) {ToR 12};
+    \node[sw] (t13) at ( 1.3, 0.8) {ToR 13};
+    \draw (s14) -- (t12); \draw (s14) -- (t13); \draw (s15) -- (t12);
+    \draw[very thick, dashed] (s15) -- node[right, font=\scriptsize] {5 or 2.5 G} (t13);
+    \foreach \h/\x in {0/-2.4,1/-1.75,2/-1.1,3/-0.45} {
+      \node[host] (h\h) at (\x, -0.3) {\h}; \draw (h\h) -- (t12); }
+    \foreach \h/\x in {4/0.45,5/1.1,6/1.75,7/2.4} {
+      \node[host] (h\h) at (\x, -0.3) {\h}; \draw (h\h) -- (t13); }
+  \end{tikzpicture}
+  \caption{Profile F with the asymmetric link. All other links are
+  10~Gb/s. Hotspot traffic (hosts 8--11, not shown) uses spine~14, so
+  in the hotspot scenarios both paths are impaired: one by congestion and
+  one by lower capacity.}
+  \Description{Two spines, two ToRs and eight hosts. The link from ToR 13 to spine 15 is dashed and marked 5 or 2.5 G.}
+  \label{fig:topo}
+\end{figure}
+
+\section{Design}
+
+\subsection{Asymmetric fabric scenario}
+
+The runner copies the Profile~F topology and sets one ToR--spine link
+(13--15 by default) to a lower rate. A path through spine~15 crosses this
+link in both directions of the ring, so every byte on spine~15 uses the
+slow link. I keep the RED thresholds the same in bytes at every rate,
+so the only thing that changes is capacity. With a 5~Gb/s link the slow
+path has one third of the cross-rack capacity at ToR~13, and with
+2.5~Gb/s it has one fifth.
+
+\subsection{Capacity-aware ConWeave (\cwcap{})}
+
+ConWeave already builds its routing table from the topology. I store, at
+each source ToR and for each destination ToR, the bottleneck capacity
+$c_p$ of every path $p$ (the smaller rate of its two links). This is
+static control-plane information, similar to the weights in
+WCMP~\cite{wcmp}. \cwcap{} changes path selection in two ways:
+
+\begin{enumerate}
+\item \textbf{Weighted sampling.} Each of the two candidates is sampled
+  with probability $c_p / \sum_q c_q$ instead of uniformly.
+\item \textbf{Capacity tie-break.} If both candidates are usable (not
+  excluded by a recent NOTIFY) and different, \cwcap{} keeps the one with
+  the larger $c_p$. Otherwise the original rule applies: the first usable
+  candidate, or no change if neither is usable.
+\end{enumerate}
+
+If all paths to a destination have equal capacity, \cwcap{} runs the
+original sampling code with the same random number calls. On a symmetric
+fabric it is therefore identical to ConWeave, which I verified for all
+scenarios: every CCT matched to the nanosecond. With two paths of
+capacity 10 and 2.5~Gb/s, the fast path is chosen in $1 - 0.2^2 = 96\%$
+of decisions when both are usable, compared to 75\% for ConWeave. The
+change is about 75 lines of C++ in \texttt{conweave-routing.cc} and the
+topology setup, and is enabled with \texttt{CONWEAVE\_CAPACITY\_AWARE 1}.
+
+\subsection{Straggler analysis}
+
+The runner already logs, for every transfer, its rank, step, start and
+completion time, and for every flow the bytes it sent on each ToR uplink.
+For each of the 14 ring steps the tool finds the \emph{straggler}, the
+transfer that finished last, and the \emph{straggler gap}, its completion
+time minus the median completion time of the step. The gap is summed over
+the 14 steps. It also computes the \emph{slow share} of each transfer,
+the fraction of its uplink bytes that used spine~15, and reports it for
+the stragglers and for all transfers. Because ranks are not exactly in
+lockstep the gap is not a direct share of the CCT, but it shows how much
+the ring waits on its slowest member.
+
+\section{Methodology}
+
+I run the ns-3.19 simulator from CSE~589 with my changes. The slow link
+is set to 10 (symmetric), 5 and 2.5~Gb/s, with chunk sizes of 512~KiB
+and 1~MiB, the four scenarios and seeds 1--10. The treatments are ECMP +
+DCQCN, ConWeave (CW), CW with original Symphony shared and separated
+(Sym sh., Sym sep), CW with local-alpha Symphony shared and separated
+(LA sh., LA sep), and \cwcap{} versions of CW, Sym sep and LA sep. The
+\cwcap{} versions are not run at 10~Gb/s, since there they are identical
+to their base designs. This gives 1{,}920 runs, all of which
+completed with all 112 transfers and 104 dependency releases validated by
+the runner. All settings except the ones named above follow CSE~589,
+including the 120~s wall-clock limit per run (no run reached it).
+
+\paragraph{Reproduction check.} Before the new experiments I built the
+simulator with my build script and reran seed~2 at 512~KiB for seven
+treatments and four scenarios. All 28 CCTs matched the committed CSE~589
+results exactly. In the sweep itself, all 480 runs at 10~Gb/s match the
+committed CSE~589 data to the nanosecond.
+
+\paragraph{Metrics.} I use the paired comparison from CSE~589:
+improvement $= 100 \times (\text{CCT}_{ref} - \text{CCT}_{test}) /
+\text{CCT}_{ref}$, matched by chunk, link speed, scenario and seed, so
+positive means faster. For each cell I report the median over the 10
+seeds, a percentile bootstrap 95\% interval of the median (10{,}000
+resamples) and the number of wins out of 10. With 10 seeds the intervals
+are wide, and an interval that includes zero does not show that two
+designs are equal.
+
+\begin{table*}[t]
+  \caption{Median CCT (ms) at 512~KiB over 10 seeds. The lowest value
+  among the ConWeave-based designs in each row is in bold. At 10~Gb/s the
+  Cap designs equal their base designs by construction.}
+  \label{tab:cct512}
+  \small
+  \input{tables/cct-512k.tex}
+\end{table*}
+
+\section{Results}
+
+\subsection{How much does asymmetry cost?}
+
+Table~\ref{tab:cct512} and Figure~\ref{fig:teaser} show the median CCT
+at 512~KiB. Slowing one link hurts every design, but by very different
+amounts. ECMP hashes flows without looking at load, so it keeps sending
+38\% of collective bytes to spine~15 and its clean CCT grows from
+22.3~ms to 31.0 and 57.0~ms. ConWeave reacts to the queue that builds on
+the slow link. Its share of bytes on spine~15 drops from 0.50 to 0.32 and
+0.12, and its clean CCT only grows from 17.3 to 21.6 and 25.4~ms. At
+2.5~Gb/s ConWeave is more than twice as fast as ECMP. Note that ConWeave
+at 5~Gb/s already sends close to the slow path's capacity share
+(one third). At 2.5~Gb/s it sends less than the capacity share (0.12
+vs.\ 0.2), but the transfers that do use the slow path are still the
+ones that finish last.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig-cap-paired-512k.pdf}
+  \caption{Paired CCT gain of each Cap design over its base design at
+  512~KiB (median and bootstrap 95\% interval over 10 seeds; positive is
+  faster). At 10~Gb/s every gain is exactly zero.}
+  \Description{Three panels for 10, 5 and 2.5 Gb/s. Points are near zero at 10, mostly negative at 5 and mostly positive at 2.5.}
+  \label{fig:cap}
+\end{figure*}
+
+\begin{table*}[t]
+  \caption{Paired median CCT gain in \% (wins out of 10) of the Cap
+  designs. Positive means the first design is faster.}
+  \label{tab:cap}
+  \small
+  \input{tables/cap-paired.tex}
+\end{table*}
+
+\subsection{Does \cwcap{} help?}
+
+Figure~\ref{fig:cap} and Table~\ref{tab:cap} show the answer depends on
+how severe the asymmetry is. At 5~Gb/s \cwcap{} is slower than ConWeave
+in all four scenarios, by 5.7 to 11.9\% at the median, and wins only 8 of
+40 paired runs. The same happens when Cap is added to Sym sep or LA sep.
+At 2.5~Gb/s the result flips. \cwcap{} beats ConWeave in 31 of 40 runs,
+by 6.8\% in hotspot (10 of 10) and 6.0\% in skew (9 of 10). The clean
+case is close to a tie ($-0.8$\%). LA sep + Cap is the best design at
+2.5~Gb/s: it beats LA sep by 7.9 to 9.4\% in hotspot and both, and
+beats plain ConWeave in 36 of 40 runs, by up to 12.0\%.
+
+There is one negative case at 2.5~Gb/s. With the original Symphony,
+Sym sep + Cap is slower than Sym sep in hotspot ($-9.7$\%, 1 of 10) and
+both ($-6.7$\%, 1 of 10). The original Symphony marks much more often
+than local alpha, and DCQCN cuts the rate of the flows that \cwcap{}
+packs onto the fast path. I did not trace this case in detail, so this
+explanation is a hypothesis.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig-stragglers-512k.pdf}
+  \caption{Straggler analysis, clean scenario, 512~KiB (medians over 10
+  seeds). Left: total straggler gap over the 14 ring steps. Right: share
+  of the stragglers' bytes that used spine~15. At 10~Gb/s spine~15 is not
+  slow, so the right panel is only a reference there.}
+  \Description{Two line charts against link speed. CW-Cap has a larger gap than CW at 5 Gb/s and a smaller gap at 2.5 Gb/s.}
+  \label{fig:straggler}
+\end{figure*}
+
+\subsection{Why the crossover? Straggler analysis}
+
+Figure~\ref{fig:straggler} explains the two results. In the clean
+scenario at 5~Gb/s, ConWeave's stragglers send 36\% of their bytes over
+spine~15, about the same as the slow path's capacity share. \cwcap{}
+lowers this to 22\% and lowers the overall slow share from 0.32 to 0.20.
+But the fast path now carries more than its share, its queue grows, and
+the straggler gap rises from 15.9 to 19.0~ms. In other words ConWeave's
+reactive behavior had already found a good split, and a static preference
+for the fast path pushes it past the balance point.
+
+At 2.5~Gb/s the picture is different. A transfer on the slow path drains
+four times slower than one on the fast path, and ConWeave only moves it
+after a queue builds and a NOTIFY arrives. ConWeave's stragglers send
+19\% of their bytes on spine~15, more than its 12\% average, so the slow
+path is where the stragglers come from. \cwcap{} lowers the stragglers'
+slow share to 7\% and the straggler gap from 20.3 to 13.2~ms. The same
+pattern appears for LA sep + Cap (13.6 to 6.4~ms). The lesson is that in
+a ring all-reduce the right goal is not to balance bytes, but to keep any
+single transfer from being much slower than the others in its step.
+Capacity information helps when a slow path is slow enough to create
+stragglers, and hurts when the reactive load balancer was already near
+balance.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig-separated-paired-512k.pdf}
+  \caption{Paired CCT gain of separated over shared NOTIFY for original
+  Symphony and local-alpha Symphony at 512~KiB.}
+  \Description{Three panels. At 2.5 Gb/s most original-Symphony points are above zero.}
+  \label{fig:sep}
+\end{figure*}
+
+\subsection{Does feedback separation matter more under asymmetry?}
+
+In CSE~589 separated NOTIFY beat shared in 20 of 40 runs, which looked
+like a tie. Figure~\ref{fig:sep} repeats this comparison. For the
+original Symphony separated wins 20, 17 and 30 of 40 runs at 10, 5 and
+2.5~Gb/s, with positive medians in all four scenarios at 2.5~Gb/s (1.0 to
+4.2\%). A Symphony-only mark says nothing about a path. Under shared
+feedback it can exclude the fast path for 80~\textmu s, which on a
+2.5~Gb/s alternative pushes traffic onto a path four times slower. For
+local-alpha Symphony there is no clear trend (18, 26 and 19 of 40), which
+fits the fact that local alpha marks only when an earlier step is queued
+on the same egress, so its marks are less often ``path-free''. The shared
+original Symphony is also the design hurt most by moderate asymmetry: at
+5~Gb/s it is 15.4\% slower than ConWeave in hotspot and 10.6\% slower in
+both (1 of 10 wins each).
+
+\subsection{Larger chunks (1 MiB)}
+
+With 1~MiB chunks the same crossover appears, but it is weaker
+(Table~\ref{tab:cap}, lower half). \cwcap{} is slower than ConWeave at
+5~Gb/s in all four scenarios (6.7 to 10.2\%, 3 of 40 wins) and faster at
+2.5~Gb/s in clean, hotspot and skew (3.6 to 5.5\%), with 24 of 40 wins
+overall; the both scenario is slightly slower ($-2.4$\%). The straggler
+gap moves the same way as at 512~KiB. In the clean scenario it grows
+from 28.7 to 42.5~ms at 5~Gb/s and shrinks from 47.2 to 36.4~ms at
+2.5~Gb/s. Local alpha behaves differently at this size. LA sep alone is
+already strong at 2.5~Gb/s (29 of 40 wins over ConWeave, up to 10.2\%),
+and adding Cap gives little more: 18 of 40 wins over LA sep, and 32 of
+40 over ConWeave. Separated NOTIFY again beats shared for the original
+Symphony at 2.5~Gb/s (31 of 40) but not at 5~Gb/s (20 of 40), the same
+pattern as at 512~KiB.
+
+\section{Discussion and Limitations}
+
+\paragraph{When to use capacity.} The results suggest that capacity
+should not be a fixed preference. A better design would use it only to
+avoid stragglers, for example by applying the tie-break only when the
+capacity ratio between candidates is large, or by weighting paths by
+their capacity minus the measured load on the local uplink. I did not
+tune such a rule, because with only two link speeds any threshold I chose
+would be fit to the test data.
+
+\paragraph{Limitations.} I used one small topology with two paths, where
+power-of-two sampling often draws the same path twice; with more spines
+the effect of weighted sampling could be different. Each setting has 10
+seeds, so many bootstrap intervals are wide, and I report win counts
+next to every median. The path capacities are static. I kept the RED
+thresholds the same at every link rate; scaling them with the rate is
+another valid choice and would change when the slow link marks. Finally,
+the straggler gap is a step-level summary; it does not account for ranks
+that are in different steps at the same time.
+
+\section{Related Work}
+
+CONGA~\cite{conga} and LetFlow~\cite{letflow} show that congestion-aware
+and flowlet-based load balancing can handle asymmetric fabrics for TCP
+traffic, and WCMP~\cite{wcmp} uses static weights proportional to
+capacity. ConWeave~\cite{conweave} brings rerouting to RDMA by reordering
+in the network, but it was evaluated on symmetric topologies and its path
+choice uses power-of-two sampling~\cite{powerof2} without weights.
+Symphony~\cite{symphony} targets step misalignment in ring collectives and
+does not change routing. HPCC~\cite{hpcc} and DCQCN~\cite{dcqcn} are
+end-host congestion control and react to one path at a time. My work
+looks at the interaction of in-network rerouting, collective-aware marking
+and path asymmetry, and uses per-step straggler analysis to explain it.
+
+\section{Conclusion}
+
+A slower spine link hurts ring all-reduce much less with ConWeave than
+with ECMP, because ConWeave reacts to the queue on the slow path. A
+static capacity preference (\cwcap{}) is not always better: it hurts when
+the asymmetry is moderate and ConWeave is already near balance, and helps
+when the slow path is slow enough to produce stragglers. With local-alpha
+Symphony and separated feedback it gives the best CCT on the most
+asymmetric fabric, up to 12\% better than ConWeave. Keeping Symphony's
+marks away from ConWeave's path decisions also matters more as the
+asymmetry grows. The straggler analysis was the key tool for explaining
+these results, and the next step is a capacity-aware rule that targets
+stragglers directly.
+
+\begin{acks}
+I thank my CSE~589 teammates for the simulator and evaluation that this
+work builds on, and my advisor for guidance during the directed study.
+\end{acks}
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+\end{document}

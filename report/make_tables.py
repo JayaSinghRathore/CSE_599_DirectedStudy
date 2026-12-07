@@ -80,7 +80,7 @@ def cap_table(name):
                         cells.append("--")
                     else:
                         cells.append("%+.1f (%s)" % (float(r["median_pct"]), r["wins"]))
-                head = f"{int(chunk)//1024} KiB, {link} G" if k == 0 else ""
+                head = (f"{int(chunk)//1024} KiB" if int(chunk) < 1048576 else f"{int(chunk)//1048576} MiB") + f", {link} G" if k == 0 else ""
                 lines.append(f"{head} & {label} & " + " & ".join(cells) + r" \\")
             lines.append(r"\midrule")
     lines[-1] = r"\bottomrule"

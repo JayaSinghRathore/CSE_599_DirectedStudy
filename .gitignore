@@ -13,3 +13,11 @@ config/*_flow.txt
 **/*.pyc
 .vscode
 __pycache__/
+
+# report build files
+report/*.aux
+report/*.log
+report/*.bbl
+report/*.blg
+report/*.out
+report/main.pdf
