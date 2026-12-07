@@ -336,6 +336,13 @@ class ConWeaveRouting : public Object {
         m_ConWeaveRoutingTable;                      // <RxToRId -> set<pathId> > just for reference
     std::map<uint32_t, uint64_t> m_rxToRId2BaseRTT;  // RxToRId -> BaseRTT between TORs(fixed)
     std::vector<conweavePathInfo> m_conweavePathTable;  // pathInfo table
+    // CSE 599: bottleneck capacity (bit/s) of each path, per RxToR, from the control plane
+    std::map<uint32_t, std::map<uint32_t, uint64_t> > m_pathCapacity;
+    static bool m_capacityAware;      // capacity-aware candidate sampling and tie-break
+    static uint64_t m_nCapacityTieBreaks;  // decisions where capacity changed the choice
+    uint32_t SamplePath(const std::set<uint32_t> &pathSet, uint32_t dstToRId);
+    uint64_t PathCapacity(uint32_t dstToRId, uint32_t pathId);
+    bool HasUnequalCapacity(uint32_t dstToRId);
 
     /* statistics (logging) */
     static uint64_t m_nReplyInitSent;      // number of reply sent

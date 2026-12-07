@@ -35,14 +35,23 @@ MATRIX_TREATMENTS = {
 TREATMENTS = {
     **MATRIX_TREATMENTS,
     "symphony-egress-alpha": (0, 3),
+    # CSE 599: capacity-aware ConWeave (CW-Cap) variants
+    "conweave-cap": (9, 0),
+    "conweave-symphony-cap": (9, 2),
+    "conweave-symphony-separated-cap": (9, 2),
+    "conweave-symphony-egress-alpha-cap": (9, 3),
+    "conweave-symphony-egress-alpha-separated-cap": (9, 3),
 }
+CAPACITY_AWARE_TREATMENTS = {mode for mode in TREATMENTS if mode.endswith("-cap")}
 EGRESS_ALPHA_TREATMENTS = {
     "symphony-egress-alpha",
     "conweave-symphony-egress-alpha", "conweave-symphony-egress-alpha-separated",
+    "conweave-symphony-egress-alpha-cap", "conweave-symphony-egress-alpha-separated-cap",
 }
 QUEUE_ONLY_NOTIFY_TREATMENTS = {
     "conweave-symphony-separated", "conweave-symphony-egress-separated",
     "conweave-symphony-egress-alpha-separated",
+    "conweave-symphony-separated-cap", "conweave-symphony-egress-alpha-separated-cap",
 }
 STANDALONE_TREATMENTS = ("dcqcn", "symphony", "conweave")
 RING = (0, 4, 1, 5, 2, 6, 3, 7)
@@ -57,7 +66,7 @@ def configure(args, scenario, mode, folder):
     if scenario in ("skew", "both"):
         delay[args.skew_rank] = args.skew_ns
     options = {
-        "TOPOLOGY_FILE": CONFIG / "profile_f_topology.txt",
+        "TOPOLOGY_FILE": args.topology,
         "PROFILE_F_BACKGROUND": folder.parent / "background.txt",
         "RING_CHUNK_BYTES": args.chunk, "RANDOM_SEED": args.seed,
         "LB_MODE": lb, "SYMPHONY_MODE": symphony,
@@ -72,8 +81,14 @@ def configure(args, scenario, mode, folder):
         lines.append("SYMPHONY_EGRESS_ALPHA 1")
     if mode in QUEUE_ONLY_NOTIFY_TREATMENTS:
         lines.append("PROFILE_F_QUEUE_ONLY_NOTIFY 1")
+    if mode in CAPACITY_AWARE_TREATMENTS:
+        lines.append("CONWEAVE_CAPACITY_AWARE 1")
     if args.mark_provenance:
         lines.append("PROFILE_F_MARK_PROVENANCE 1")
+    if args.asym_bps:
+        # Same per-port RED thresholds at every rate: only capacity changes.
+        maps = {"KMAX_MAP": "100", "KMIN_MAP": "50", "PMAX_MAP": "0.2"}
+        options.update({k: f"2 10000000000 {v} {args.asym_bps} {v}" for k, v in maps.items()})
     if args.pilot_detail:
         lines.append("PROFILE_F_PILOT_DETAIL 1")
     for line in (CONFIG / "profile_f_scenario.txt").read_text().splitlines():
@@ -84,6 +99,21 @@ def configure(args, scenario, mode, folder):
             value = folder / Path(value).name
         lines.append(f"{key} {options.get(key, value)}")
     return "\n".join(lines) + "\n", delay
+
+
+def asymmetric_topology(args):
+    """Copy the Profile F topology with one ToR-spine link set to a lower rate."""
+    a, b = args.asym_link
+    lines, found = [], 0
+    for line in (CONFIG / "profile_f_topology.txt").read_text().splitlines():
+        fields = line.split()
+        if len(fields) == 5 and {int(fields[0]), int(fields[1])} == {a, b}:
+            fields[2] = f"{args.asym_bps}bps"
+            found += 1
+        lines.append(" ".join(fields))
+    if found != 1:
+        raise ValueError(f"link {a}-{b} is not a single Profile F link")
+    return "\n".join(lines) + "\n"
 
 
 def background_text(args, scenario):
@@ -287,6 +317,7 @@ def read_results(folder, delay, chunk):
         "voq_packets": len(records["PROFILE_F_VOQ"]),
         "voq_max_ns": max((row["residence_ns"] for row in records["PROFILE_F_VOQ"]), default=0),
         "pfc_events": len((folder / "pfc.txt").read_text().splitlines()),
+        "capacity_tie_breaks": sum(r["tie_breaks"] for r in records["PROFILE_F_CW_CAPACITY"]),
         "timeline": timeline, "start_ns": start,
         "paths": {f"{a}->{b}": dict(row) for (a, b), row in sorted(path_totals.items())},
     }
@@ -504,6 +535,10 @@ def main():
     parser.add_argument("--path-pause-us", type=int, default=80)
     parser.add_argument("--expiry-us", type=int, default=1000)
     parser.add_argument("--default-voq-us", type=int, default=500)
+    parser.add_argument("--asym-link", default="13-15",
+                        help="ToR-spine link degraded by --asym-gbps (default: 13-15)")
+    parser.add_argument("--asym-gbps", type=float,
+                        help="rate of the degraded link in Gb/s; omit for the symmetric fabric")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--timeout", type=int, default=120,
                         help="simulator wall-clock limit per run in seconds (default: 120)")
@@ -530,6 +565,13 @@ def main():
         min(args.reply_extra_us, args.flush_extra_us, args.path_pause_us,
             args.expiry_us, args.default_voq_us) <= 0):
         parser.error("use a new whitespace-free output path, distinct cases, and valid parameters")
+    args.asym_link = tuple(int(x) for x in args.asym_link.split("-"))
+    args.asym_bps = None
+    if args.asym_gbps is not None:
+        if not 0 < args.asym_gbps < 10:
+            parser.error("--asym-gbps must be between 0 and 10")
+        args.asym_bps = int(round(args.asym_gbps * 1e9))
+    args.topology = CONFIG / "profile_f_topology.txt"
     if not (args.build / "scratch/network-load-balance").is_file():
         parser.error("build/scratch/network-load-balance is missing")
     try:
@@ -537,6 +579,13 @@ def main():
     except (ValueError, OSError) as error:
         parser.error(str(error))
     args.output.mkdir(parents=True)
+    if args.asym_bps:
+        try:
+            text = asymmetric_topology(args)
+        except ValueError as error:
+            parser.error(str(error))
+        args.topology = args.output / "topology.txt"
+        args.topology.write_text(text)
     for scenario in args.scenarios:
         folder = args.output / scenario
         folder.mkdir()

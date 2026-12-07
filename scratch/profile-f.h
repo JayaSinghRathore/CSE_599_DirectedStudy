@@ -95,6 +95,7 @@ bool ConnectProfileFTelemetry() {
     ConWeaveRouting::m_traceProfileF = true;
     ConWeaveRouting::m_traceMarkProvenance = profileFMarkProvenance;
     ConWeaveRouting::m_queueOnlyNotify = profileFQueueOnlyNotify;
+    ConWeaveRouting::m_capacityAware = profileFCapacityAware;
     ConWeaveRouting::m_traceProfileFPilotDetail = profileFPilotDetail;
     return true;
 }
@@ -138,6 +139,8 @@ void PrintProfileFTelemetry() {
         std::cout << "PROFILE_F_CW_FEEDBACK init_replies=" << ConWeaveRouting::m_nReplyInitSent
                   << " timely_init_replies=" << ConWeaveRouting::m_nTimelyInitReplied
                   << " tail_replies=" << ConWeaveRouting::m_nReplyTailSent << '\n';
+        std::cout << "PROFILE_F_CW_CAPACITY enabled=" << ConWeaveRouting::m_capacityAware
+                  << " tie_breaks=" << ConWeaveRouting::m_nCapacityTieBreaks << '\n';
         for (auto it = n.Begin(); it != n.End(); ++it) {
             auto node = DynamicCast<SwitchNode>(*it);
             if (node && node->m_isToR) {
@@ -151,6 +154,7 @@ void PrintProfileFTelemetry() {
     ConWeaveRouting::m_traceProfileF = false;
     ConWeaveRouting::m_traceMarkProvenance = false;
     ConWeaveRouting::m_queueOnlyNotify = false;
+    ConWeaveRouting::m_capacityAware = false;
     ConWeaveRouting::m_traceProfileFPilotDetail = false;
 }
 

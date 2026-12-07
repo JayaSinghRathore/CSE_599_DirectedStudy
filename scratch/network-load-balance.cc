@@ -196,6 +196,7 @@ std::string profileFBackgroundFile;
 bool profileFMarkProvenance = false;
 bool profileFPilotDetail = false;
 bool profileFQueueOnlyNotify = false;
+bool profileFCapacityAware = false;  // CSE 599: capacity-aware ConWeave (CW-Cap)
 std::string figure4Manifest;
 constexpr uint32_t kRingRails = 4;
 std::vector<std::vector<RingRail>> ringRails;
@@ -1494,6 +1495,8 @@ int main(int argc, char *argv[]) {
                     std::cerr << "SYMPHONY_GAIN requires a number in (0, 1]\n";
                     return 1;
                 }
+            } else if (key == "CONWEAVE_CAPACITY_AWARE") {
+                if (!(conf >> profileFCapacityAware)) return 1;
             } else if (key == "PROFILE_F_QUEUE_ONLY_NOTIFY") {
                 if (!(conf >> profileFQueueOnlyNotify)) return 1;
             } else if (key == "PROFILE_F_PILOT_DETAIL") {
@@ -1820,6 +1823,10 @@ int main(int argc, char *argv[]) {
     // Profile F permits ConWeave to consume the same CE bit as the receiver.
     if (symphonyEgressAlpha && (symphonyMode != 3 || !symphonyAdaptiveAlpha)) {
         std::cerr << "SYMPHONY_EGRESS_ALPHA requires adaptive egress-aware Symphony\n";
+        return 1;
+    }
+    if (profileFCapacityAware && lb_mode != 9) {
+        std::cerr << "CONWEAVE_CAPACITY_AWARE requires LB_MODE 9 (ConWeave)\n";
         return 1;
     }
     if (profileFQueueOnlyNotify && !profileFConWeaveSymphony) {
@@ -2350,6 +2357,10 @@ int main(int argc, char *argv[]) {
                                         .insert(pathId);
                                     swSrc->m_mmu->m_conweaveRouting.m_rxToRId2BaseRTT[swDstId] =
                                         one_hop_delay * 4;
+                                    // CSE 599: bottleneck capacity of this 2-hop path
+                                    swSrc->m_mmu->m_conweaveRouting.m_pathCapacity[swDstId][pathId] =
+                                        std::min(nbr2if[nodeSrc][next1].bw,
+                                                 nbr2if[next1][nexts2[0]].bw);
                                 }
                                 continue;
                             }

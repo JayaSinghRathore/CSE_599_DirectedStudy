@@ -166,6 +166,49 @@ uint64_t ConWeaveRouting::m_nTimelyTailReplied = 0;
 bool ConWeaveRouting::m_traceProfileF = false;
 bool ConWeaveRouting::m_traceMarkProvenance = false;
 bool ConWeaveRouting::m_queueOnlyNotify = false;
+bool ConWeaveRouting::m_capacityAware = false;
+uint64_t ConWeaveRouting::m_nCapacityTieBreaks = 0;
+
+/* CSE 599: capacity-aware ConWeave (CW-Cap).
+ * Paths to a RxToR can have different bottleneck capacities (e.g. a degraded
+ * spine link). Original ConWeave samples two candidates uniformly and keeps
+ * the first one not excluded by NOTIFY. CW-Cap samples each candidate with
+ * probability proportional to its capacity and, when both candidates are
+ * usable, keeps the one with more capacity. When all paths have equal
+ * capacity the code falls back to the original sampling, so CW-Cap is
+ * identical to ConWeave on a symmetric fabric. */
+uint64_t ConWeaveRouting::PathCapacity(uint32_t dstToRId, uint32_t pathId) {
+    auto t = m_pathCapacity.find(dstToRId);
+    if (t == m_pathCapacity.end()) return 0;
+    auto c = t->second.find(pathId);
+    return c == t->second.end() ? 0 : c->second;
+}
+
+bool ConWeaveRouting::HasUnequalCapacity(uint32_t dstToRId) {
+    auto t = m_pathCapacity.find(dstToRId);
+    if (t == m_pathCapacity.end() || t->second.empty()) return false;
+    const uint64_t first = t->second.begin()->second;
+    for (const auto &kv : t->second)
+        if (kv.second != first) return true;
+    return false;
+}
+
+uint32_t ConWeaveRouting::SamplePath(const std::set<uint32_t> &pathSet, uint32_t dstToRId) {
+    if (!m_capacityAware || !HasUnequalCapacity(dstToRId)) {
+        return *(std::next(pathSet.begin(), rand() % pathSet.size()));
+    }
+    // weights in Mb/s keep the sum small and exact for the rates we use
+    uint64_t total = 0;
+    for (uint32_t path : pathSet) total += PathCapacity(dstToRId, path) / 1000000;
+    assert(total > 0);
+    uint64_t r = (uint64_t)rand() % total;
+    for (uint32_t path : pathSet) {
+        const uint64_t w = PathCapacity(dstToRId, path) / 1000000;
+        if (r < w) return path;
+        r -= w;
+    }
+    return *pathSet.rbegin();
+}
 bool ConWeaveRouting::m_traceProfileFPilotDetail = false;
 
 // Only used for tracing. A candidate consults this index after the live table
@@ -557,8 +600,8 @@ void ConWeaveRouting::RouteInput(Ptr<Packet> p, CustomHeader &ch) {
                                        (tx_md.flagExpired || tx_md.flagReplyTimeout);
             if (m_pathAwareRerouting) {
                 /* path-aware decision */
-                uint32_t randPath1 = *(std::next(pathSet.begin(), rand() % pathSet.size()));
-                uint32_t randPath2 = *(std::next(pathSet.begin(), rand() % pathSet.size()));
+                uint32_t randPath1 = SamplePath(pathSet, dstToRId);
+                uint32_t randPath2 = SamplePath(pathSet, dstToRId);
                 const auto pathEntry1 =
                     m_conweavePathTable[DoHash((uint8_t *)&randPath1, 4, m_switch_id) %
                                         m_conweavePathTable.size()];
@@ -577,7 +620,13 @@ void ConWeaveRouting::RouteInput(Ptr<Packet> p, CustomHeader &ch) {
                     goodPath2 = false;
                 }
 
-                if (goodPath1 == true) {
+                if (m_capacityAware && goodPath1 && goodPath2 && randPath1 != randPath2 &&
+                    PathCapacity(dstToRId, randPath2) > PathCapacity(dstToRId, randPath1)) {
+                    // CW-Cap: both candidates usable, keep the higher-capacity one
+                    tx_md.foundGoodPath = true;
+                    tx_md.goodPath = randPath2;
+                    m_nCapacityTieBreaks++;
+                } else if (goodPath1 == true) {
                     tx_md.foundGoodPath = true;
                     tx_md.goodPath = randPath1;
                     // SLB_LOG(PARSE_FIVE_TUPLE(ch) << "--> First trial has good path");
