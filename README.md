@@ -11,8 +11,6 @@ under [What I added](#what-i-added). The original project README is kept
 as [README_CSE589.md](README_CSE589.md).
 
 - [Proposal](docs/cse599/proposal.md)
-- [Final report (PDF)](report/cse599-report.pdf) and [LaTeX source](report/)
-- [Slides](slides/README.md)
 - [Results, tables and figures](results/cse599/)
 
 ## Motivation
@@ -227,8 +225,6 @@ scratch/network-load-balance.cc    path capacities, CONWEAVE_CAPACITY_AWARE
 scratch/profile-f.h                CW-Cap switch and counter
 docs/cse599/proposal.md            proposal
 results/cse599/                    runs.csv, median-cct.csv, paired.csv, figures
-report/                            LaTeX report (ACM sigconf) and PDF
-slides/                            presentation
 ```
 
 ## Limitations
